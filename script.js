@@ -25,14 +25,14 @@ const WORKOUTS = [
   {
     id: 'd',
     letter: 'D',
-    title: 'Braço',
-    exercises: ['Rosca Scott', 'Tríceps francês', 'Rosca inclinada', 'Tríceps corda', 'Rosca martelo', 'Abdômen']
+    title: 'Perna Posterior',
+    exercises: ['Stiff', 'Elevação pélvica', 'Cadeira flexora', 'Cadeira adutora', 'Panturrilha sentado']
   },
   {
     id: 'e',
     letter: 'E',
-    title: 'Perna Posterior',
-    exercises: ['Stiff', 'Cadeira flexora', 'Cadeira adutora', 'Panturrilha sentado']
+    title: 'Braço',
+    exercises: ['Rosca Scott', 'Tríceps francês', 'Rosca inclinada', 'Tríceps corda', 'Rosca martelo', 'Abdômen']
   }
 ];
 
@@ -63,6 +63,17 @@ function slugify(text) {
 
 function exerciseId(dayId, name) {
   return dayId + '-' + slugify(name);
+}
+
+// Reassocia registros antigos ao dia atual do exercício após a troca entre D e E.
+function normalizeExerciseId(oldId, exerciseName) {
+  if (exerciseName) {
+    for (const day of WORKOUTS) {
+      const match = day.exercises.find(name => name.toLowerCase() === exerciseName.toLowerCase());
+      if (match) return exerciseId(day.id, match);
+    }
+  }
+  return oldId;
 }
 
 function formatDateBR(isoDate) {
@@ -131,8 +142,9 @@ async function loadCloudLog() {
   if (error) throw error;
   cloudLog = {};
   (data || []).forEach(row => {
-    if (!cloudLog[row.exercise_id]) cloudLog[row.exercise_id] = [];
-    cloudLog[row.exercise_id].push({
+    const normalizedId = normalizeExerciseId(row.exercise_id, row.exercise_name);
+    if (!cloudLog[normalizedId]) cloudLog[normalizedId] = [];
+    cloudLog[normalizedId].push({
       id: row.id,
       date: row.date,
       carga: Number(row.carga),
@@ -197,11 +209,13 @@ async function migrateLocalLog() {
   try { oldLog = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch (_) {}
   const rows = [];
   Object.entries(oldLog).forEach(([exId, entries]) => {
-    const day = WORKOUTS.find(d => exId.startsWith(d.id + '-'));
-    const exerciseName = day ? day.exercises.find(name => exerciseId(day.id, name) === exId) : exId;
+    const oldDay = WORKOUTS.find(d => exId.startsWith(d.id + '-'));
+    const exerciseName = oldDay ? oldDay.exercises.find(name => exerciseId(oldDay.id, name) === exId) : exId;
+    const normalizedId = normalizeExerciseId(exId, exerciseName);
+    const day = WORKOUTS.find(d => normalizedId.startsWith(d.id + '-'));
     (entries || []).forEach(e => {
       if (e && Number(e.carga) > 0 && Number(e.reps) > 0) rows.push({
-        user_id: currentUser.id, exercise_id: exId, exercise_name: exerciseName || exId,
+        user_id: currentUser.id, exercise_id: normalizedId, exercise_name: exerciseName || exId,
         workout_day: day ? day.id : '', date: e.date || todayISO(), carga: Number(e.carga), reps: Number(e.reps),
         created_at: e.ts ? new Date(e.ts).toISOString() : new Date().toISOString()
       });
